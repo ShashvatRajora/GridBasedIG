@@ -18,11 +18,11 @@ The full editing workflow is **not implemented yet**. The table below distinguis
 
 | Component | Status | Location |
 | --- | --- | --- |
-| Module 1: parent image generation | Working local FLUX.2 Klein 4B path, with an authenticated FastAPI job queue, SQLite records, PNG/JSON output, and Swagger endpoints | [`src/image_generation/`](src/image_generation/) and [`src/api/`](src/api/) |
+| Module 1: parent image generation | Verified local FLUX.2 Klein 4B path, plus an optional OpenRouter adapter awaiting a real-key test; both use the authenticated job queue, SQLite records, PNG/JSON output, and Swagger endpoints | [`src/image_generation/`](src/image_generation/) and [`src/api/`](src/api/) |
 | Module 2: scene analysis | Code exists and is being developed separately; it is not triggered automatically by Module 1 | [`src/scene_analysis/`](src/scene_analysis/) |
 | Grid indexing, instruction planning, local editing, quality checks, revision UI | Planned | [Project design](projectinfo.md) |
 
-Support for other local models and hosted image APIs is a future extension. Current generation uses the configured local FLUX model. User-provided image editing is also reserved for a later module.
+One compatible Diffusers model can be configured per local installation. OpenRouter is the first hosted adapter; other providers need separate integrations. User-provided image editing is reserved for a later module.
 
 ## Documentation
 

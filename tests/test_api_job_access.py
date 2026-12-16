@@ -13,6 +13,11 @@ from src.api.routes import create_router
 class FakeService:
     def __init__(self, storage_dir):
         self.storage_dir = Path(storage_dir)
+        self.model_manager = type("Manager", (), {"loaded": True})()
+        self.hosted_backend = type("Hosted", (), {
+            "configured": True,
+            "validate_model": lambda self, model: {"valid": True, "model": model},
+        })()
 
     def generate(self, **request):
         image = self.storage_dir / f"parent_{request['job_id']}.png"
@@ -23,6 +28,36 @@ class FakeService:
 
 
 class JobAccessTests(unittest.TestCase):
+    def test_hosted_choice_validates_then_queues_without_key_in_sqlite(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = FakeService(directory)
+            jobs = GenerationJobs(service, Path(directory) / "jobs.sqlite3")
+            app = FastAPI()
+            app.include_router(create_router(jobs))
+            key = (Path(directory) / ".module1_api_key").read_text(encoding="utf-8")
+            headers = {"Authorization": f"Bearer {key}"}
+            jobs.start()
+            try:
+                with TestClient(app) as client:
+                    self.assertTrue(client.get("/api/v1/images/providers", headers=headers).json()["openrouter"]["configured"])
+                    checked = client.get("/api/v1/images/providers/openrouter/check?model=example/image-model", headers=headers)
+                    self.assertEqual(checked.status_code, 200)
+                    rejected = client.post("/api/v1/images/generate", headers=headers, json={
+                        "provider": "openrouter", "model": "example/image-model", "prompt": "An apple", "steps": 4,
+                    })
+                    self.assertEqual(rejected.status_code, 422)
+                    self.assertEqual(jobs.list_jobs()["total"], 0)
+                    response = client.post("/api/v1/images/generate", headers=headers, json={
+                        "provider": "openrouter", "model": "example/image-model", "prompt": "An apple",
+                    })
+                    self.assertEqual(response.status_code, 202)
+                    jobs.pending.join()
+                    job = jobs.get(response.json()["job_id"])
+                    self.assertEqual(job["request"], {"prompt": "An apple", "provider": "openrouter", "model": "example/image-model"})
+                    self.assertNotIn("key", json.dumps(job).lower())
+            finally:
+                jobs.stop()
+
     def test_authenticated_deletion_removes_job_and_files(self):
         with tempfile.TemporaryDirectory() as directory:
             service = FakeService(directory)

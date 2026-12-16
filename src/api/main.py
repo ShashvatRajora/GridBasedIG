@@ -7,7 +7,7 @@ from fastapi import FastAPI
 
 from src.image_generation.model_manager import ModelManager
 from src.image_generation.service import ImageGenerationService
-from src.image_generation.config import STORAGE_DIR
+from src.image_generation.config import STORAGE_DIR, LOCAL_MODEL_ENABLED
 from src.api.generation_jobs import GenerationJobs
 from src.api.routes import create_router
 from pathlib import Path
@@ -40,7 +40,8 @@ def startup_event():
     print("Loading image generation model...")
     print("=" * 60)
 
-    model_manager.load()
+    if LOCAL_MODEL_ENABLED:
+        model_manager.load()
     generation_jobs.start()
 
     print("API startup complete.")

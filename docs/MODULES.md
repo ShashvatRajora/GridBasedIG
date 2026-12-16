@@ -4,9 +4,9 @@ This repository keeps related modules on one `main` branch. A module is identifi
 
 | Area | Files | Role and status |
 | --- | --- | --- |
-| Module 1: parent image generation | `src/image_generation/config.py`, `model_manager.py`, `service.py`, `api.py` | Local FLUX.2 Klein generation, configuration, image and metadata persistence. End-to-end generation was checked through Swagger. |
+| Module 1: parent image generation | `src/image_generation/config.py`, `model_manager.py`, `backends.py`, `service.py`, `openrouter_backend.py`, `api.py` | Local FLUX.2 Klein generation, optional OpenRouter adapter, configuration and common image/metadata persistence. Local generation was checked end to end; hosted generation has mocked tests but awaits a real-key test. |
 | Module 1: API and jobs | `src/api/main.py`, `routes.py`, `generation_jobs.py` | FastAPI startup, bearer key, generation and DB Traversal routes, SQLite queue. This API layer will also serve later modules and needs coordinated changes. |
-| Module 1: tests and reference | `tests/test_api_job_access.py`, `tests/test_generation_jobs.py`, `tests/test_image_generation.py`, `docs/MODULE1.md`, `docs/module1_call_graph.html` | API, queue and storage checks, run guide, interactive call graph. |
+| Module 1: tests and reference | `tests/test_api_job_access.py`, `tests/test_generation_jobs.py`, `tests/test_image_generation.py`, `tests/test_openrouter_backend.py`, `docs/MODULE1.md`, `docs/module1_call_graph.html` | API, queue and storage checks, run guide, interactive call graph. |
 | Module 2: scene analysis | `src/scene_analysis/` and related scene-analysis tests | Separate analysis code. Its presence in the repository does not mean it runs after Module 1 or is complete. |
 | Legacy/experimental generation code | `src/image_generation/models.py`, `providers.py`, `repository.py` | Not called by the current FastAPI generation path; review before reusing for provider integrations. |
 

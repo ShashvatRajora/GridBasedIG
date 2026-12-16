@@ -8,7 +8,7 @@ from typing import Optional
 
 # IMPORTANT:
 # config must load environment variables before torch/diffusers are imported.
-from .config import MODEL_NAME, MODEL_REVISION, TORCH_DTYPE
+from .config import MODEL_NAME, MODEL_REVISION, LOCAL_MODEL_PATH, LOCAL_MODEL_SOURCE, TORCH_DTYPE, LOCAL_OFFLOAD_MODE
 
 import torch
 from diffusers import DiffusionPipeline
@@ -25,22 +25,27 @@ class ModelManager:
             return
 
         print("=" * 60)
-        print("Loading FLUX.2 Klein 4B")
+        print("Loading configured local image model")
         print("=" * 60)
         print(f"Model: {MODEL_NAME}")
+        print(f"Source: {LOCAL_MODEL_SOURCE}")
         print(f"Data type: {TORCH_DTYPE}")
         print()
 
         # Same loading configuration as the known-working test_flux.py
         load_options = {"dtype": TORCH_DTYPE}
-        if MODEL_REVISION:
+        if MODEL_REVISION and not LOCAL_MODEL_PATH:
             load_options["revision"] = MODEL_REVISION
-        self.pipe = DiffusionPipeline.from_pretrained(MODEL_NAME, **load_options)
+        self.pipe = DiffusionPipeline.from_pretrained(LOCAL_MODEL_SOURCE, **load_options)
 
         # Required for the 8 GB RTX 4060.
         # These are applied immediately after loading, exactly as in test_flux.py.
-        self.pipe.enable_sequential_cpu_offload()
-        self.pipe.enable_attention_slicing()
+        if LOCAL_OFFLOAD_MODE == "sequential":
+            self.pipe.enable_sequential_cpu_offload()
+        else:
+            self.pipe.enable_model_cpu_offload()
+        if hasattr(self.pipe, "enable_attention_slicing"):
+            self.pipe.enable_attention_slicing()
 
         self.loaded = True
 

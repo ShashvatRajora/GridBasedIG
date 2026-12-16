@@ -15,23 +15,27 @@ load_dotenv(PROJECT_DIR / ".env", override=True)
 
 
 # Environment configuration
-HF_HOME = os.getenv("HF_HOME")
-
-if not HF_HOME:
-    raise RuntimeError(
-        "HF_HOME is not set in .env"
-    )
+HF_HOME = os.getenv("HF_HOME") or str(PROJECT_DIR / "hf-cache")
 
 MODEL_NAME = os.getenv(
     "MODEL_NAME",
     "black-forest-labs/FLUX.2-klein-4B"
 )
 MODEL_REVISION = os.getenv("MODEL_REVISION") or None
-
-MODEL_DIR = os.getenv(
-    "MODEL_DIR",
-    str(PROJECT_DIR / "models")
-)
+LOCAL_MODEL_PATH = os.getenv("LOCAL_MODEL_PATH", "").strip()
+if LOCAL_MODEL_PATH:
+    local_path = Path(LOCAL_MODEL_PATH).expanduser()
+    if not local_path.is_absolute() or not local_path.is_dir() or not (local_path / "model_index.json").is_file():
+        raise RuntimeError("LOCAL_MODEL_PATH must be an existing absolute Diffusers pipeline directory containing model_index.json")
+    LOCAL_MODEL_PATH = str(local_path.resolve())
+LOCAL_MODEL_SOURCE = LOCAL_MODEL_PATH or MODEL_NAME
+LOCAL_MODEL_ENABLED = os.getenv("LOCAL_MODEL_ENABLED", "true").lower() in {"1", "true", "yes"}
+LOCAL_MAX_WIDTH = int(os.getenv("LOCAL_MAX_WIDTH", "512"))
+LOCAL_MAX_HEIGHT = int(os.getenv("LOCAL_MAX_HEIGHT", "512"))
+LOCAL_MAX_STEPS = int(os.getenv("LOCAL_MAX_STEPS", "8"))
+LOCAL_OFFLOAD_MODE = os.getenv("LOCAL_OFFLOAD_MODE", "sequential")
+if LOCAL_OFFLOAD_MODE not in {"sequential", "model"}:
+    raise RuntimeError("LOCAL_OFFLOAD_MODE must be sequential or model")
 
 STORAGE_DIR = os.getenv(
     "STORAGE_DIR",
@@ -118,7 +122,7 @@ TORCH_DTYPE = DTYPE_BY_NAME[DTYPE_NAME]
 
 
 # Hardware validation
-if not torch.cuda.is_available():
+if LOCAL_MODEL_ENABLED and not torch.cuda.is_available():
     raise RuntimeError(
         "CUDA is not available. "
         "GridBasedIG Component 1 requires CUDA."
@@ -134,6 +138,8 @@ def print_config() -> None:
 
     print(f"Project:     {PROJECT_DIR}")
     print(f"Model:       {MODEL_NAME}")
+    print(f"Source:      {LOCAL_MODEL_SOURCE}")
+    print(f"Local enabled: {LOCAL_MODEL_ENABLED}")
 
     print(
         f"HF home:     "
@@ -146,7 +152,6 @@ def print_config() -> None:
     )
 
     print(f"Storage:     {STORAGE_DIR}")
-    print(f"Model dir:   {MODEL_DIR}")
 
     print(
         f"Resolution:  "

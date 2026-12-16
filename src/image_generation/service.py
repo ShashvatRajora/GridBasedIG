@@ -21,8 +21,16 @@ from .config import (
     MODEL_NAME,
     MODEL_REVISION,
     DTYPE_NAME,
+    LOCAL_MODEL_ENABLED,
+    LOCAL_MODEL_PATH,
+    LOCAL_MODEL_SOURCE,
+    LOCAL_MAX_WIDTH,
+    LOCAL_MAX_HEIGHT,
+    LOCAL_MAX_STEPS,
 )
 from .model_manager import ModelManager
+from .backends import ImageBackend, LocalDiffusersBackend
+from .openrouter_backend import OpenRouterBackend
 
 
 class ImageGenerationService:
@@ -36,8 +44,13 @@ class ImageGenerationService:
     - saving generation metadata
     """
 
-    def __init__(self, model_manager: ModelManager):
+    def __init__(self, model_manager: ModelManager, hosted_backend: OpenRouterBackend | None = None):
         self.model_manager = model_manager
+        self.hosted_backend = hosted_backend or OpenRouterBackend()
+        self.backends: dict[str, ImageBackend] = {
+            "local": LocalDiffusersBackend(model_manager),
+            "openrouter": self.hosted_backend,
+        }
 
         self.storage_dir = Path(STORAGE_DIR)
         self.storage_dir.mkdir(
@@ -53,6 +66,8 @@ class ImageGenerationService:
         steps: int = INFERENCE_STEPS,
         seed: int = SEED,
         job_id: str | None = None,
+        provider: str = "local",
+        model: str | None = None,
     ) -> dict:
 
         # ----------------------------------------------------
@@ -62,15 +77,27 @@ class ImageGenerationService:
         if not prompt or not prompt.strip():
             raise ValueError("Prompt cannot be empty.")
 
-        if not (256 <= width <= 512 and 256 <= height <= 512 and width % 16 == 0 and height % 16 == 0):
-            raise ValueError(
-                "Width and height must be multiples of 16 between 256 and 512."
-            )
-
-        if not 1 <= steps <= 8:
-            raise ValueError(
-                "Inference steps must be between 1 and 8."
-            )
+        if provider == "local":
+            if not LOCAL_MODEL_ENABLED:
+                raise ValueError("Local generation is disabled in this installation")
+            if model is not None and model not in {MODEL_NAME, LOCAL_MODEL_SOURCE}:
+                raise ValueError("Local model must match the configured model source")
+            if not (256 <= width <= LOCAL_MAX_WIDTH and 256 <= height <= LOCAL_MAX_HEIGHT
+                    and width % 16 == 0 and height % 16 == 0):
+                raise ValueError("Local dimensions must be multiples of 16 within the configured bounds")
+            if not 1 <= steps <= LOCAL_MAX_STEPS:
+                raise ValueError("Inference steps exceed the configured local maximum")
+            selected_model = LOCAL_MODEL_SOURCE
+            precision = DTYPE_NAME
+            revision = None if LOCAL_MODEL_PATH else MODEL_REVISION
+        elif provider == "openrouter":
+            if not model:
+                raise ValueError("An OpenRouter image model ID is required")
+            selected_model = model
+            precision = None
+            revision = None
+        else:
+            raise ValueError("Unsupported image generation provider")
 
         # ----------------------------------------------------
         # Create generation identifiers
@@ -104,20 +131,18 @@ class ImageGenerationService:
         print("=" * 60)
         print(f"Job ID:     {job_id}")
         print(f"Prompt:     {prompt}")
-        print(f"Resolution: {width}x{height}")
-        print(f"Steps:      {steps}")
-        print(f"Seed:       {seed}")
+        print(f"Provider:   {provider}")
+        print(f"Model:      {selected_model}")
+        if provider == "local":
+            print(f"Resolution: {width}x{height}")
+            print(f"Steps:      {steps}")
+            print(f"Seed:       {seed}")
         print()
 
         generation_start = time.time()
 
-        image = self.model_manager.generate(
-            prompt=prompt,
-            width=width,
-            height=height,
-            steps=steps,
-            seed=seed,
-        )
+        settings = {"width": width, "height": height, "steps": steps, "seed": seed} if provider == "local" else {}
+        image = self.backends[provider].generate(prompt=prompt, model=selected_model, **settings)
 
         generation_time = time.time() - generation_start
 
@@ -131,14 +156,15 @@ class ImageGenerationService:
             "job_id": job_id,
             "revision_id": revision_id,
             "type": "parent_image",
-            "model": MODEL_NAME,
-            "model_revision": MODEL_REVISION,
-            "precision": DTYPE_NAME,
+            "provider": provider,
+            "model": selected_model,
+            "model_revision": revision,
+            "precision": precision,
             "prompt": prompt,
-            "seed": seed,
-            "width": width,
-            "height": height,
-            "num_inference_steps": steps,
+            "seed": seed if provider == "local" else None,
+            "width": image.width,
+            "height": image.height,
+            "num_inference_steps": steps if provider == "local" else None,
             "generation_time_seconds": round(
                 generation_time,
                 2,
@@ -179,8 +205,8 @@ class ImageGenerationService:
                 generation_time,
                 2,
             ),
-            "width": width,
-            "height": height,
+            "width": image.width,
+            "height": image.height,
         }
 
         print()

@@ -1,27 +1,43 @@
 import hmac
 import secrets
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from src.image_generation.config import (
+    LOCAL_MODEL_ENABLED, LOCAL_MAX_HEIGHT, LOCAL_MAX_STEPS, LOCAL_MAX_WIDTH, MODEL_NAME, LOCAL_MODEL_SOURCE,
+)
 
 from .generation_jobs import GenerationJobs
 
 
 class ImageGenerationRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=2000)
-    # 512x512 is the resolution verified on the 8 GB local GPU.
-    
-    # Using the multiples of 16 for width and height is a common practice in image generation models to ensure compatibility
-    # with the model architecture and to optimize performance. Many deep learning models
-    # This helps in maintaining the integrity of the features extracted by the model and can lead to better quality outputs.
-    width: int = Field(default=512, ge=256, le=512, multiple_of=16)
-    height: int = Field(default=512, ge=256, le=512, multiple_of=16)
-    # This constraint helps in maintaining a balance between image quality and processing time.
-    steps: int = Field(default=4, ge=1, le=8) 
+    provider: Literal["local", "openrouter"] = "local"
+    model: str | None = Field(default=None, min_length=3, max_length=200, pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+    width: int = Field(default=512, ge=256, le=2048, multiple_of=16)
+    height: int = Field(default=512, ge=256, le=2048, multiple_of=16)
+    steps: int = Field(default=4, ge=1, le=100)
     seed: int = Field(default=42, ge=0, le=4294967295)
+
+    @model_validator(mode="after")
+    def check_provider_settings(self):
+        if self.provider == "local":
+            if not LOCAL_MODEL_ENABLED:
+                raise ValueError("Local model is disabled; configure a hosted provider")
+            if self.model is not None and self.model not in {MODEL_NAME, LOCAL_MODEL_SOURCE}:
+                raise ValueError("Local model must match the configured model source")
+            if self.width > LOCAL_MAX_WIDTH or self.height > LOCAL_MAX_HEIGHT or self.steps > LOCAL_MAX_STEPS:
+                raise ValueError("Local request exceeds the configured width, height or step maximum")
+        else:
+            if not self.model:
+                raise ValueError("Select an OpenRouter image model ID")
+            if self.model_fields_set & {"width", "height", "steps", "seed"}:
+                raise ValueError("OpenRouter model controls vary; omit width, height, steps and seed")
+        return self
 
 
 def create_router(jobs: GenerationJobs) -> APIRouter:
@@ -65,7 +81,11 @@ def create_router(jobs: GenerationJobs) -> APIRouter:
     @router.post(
         "/generate", status_code=202, tags=["Image Generation"],
         summary="Create an image generation job",
-        description=("Submit a prompt and settings. Returns HTTP 202 and a job ID immediately; "
+        description=("Choose provider=local (default) for the configured Diffusers model, or "
+                     "provider=openrouter with an image model ID and OPENROUTER_API_KEY in .env. "
+                     "For OpenRouter, omit width, height, steps and seed because support varies by model. "
+                     "The key and image model are checked without generating before the job is queued. "
+                     "Submit a prompt and settings. Returns HTTP 202 and a job ID immediately; "
                      "the image is generated in the background. Use GET /api/v1/images/jobs/{job_id} "
                      "to check for completion, then retrieve the image."),
     )
@@ -73,7 +93,38 @@ def create_router(jobs: GenerationJobs) -> APIRouter:
         if not request.prompt.strip():
             raise HTTPException(status_code=422, detail="Prompt cannot be blank")
         try:
-            return describe_job(jobs.submit(request.model_dump()))
+            data = request.model_dump(exclude_none=True)
+            if request.provider == "openrouter":
+                jobs.service.hosted_backend.validate_model(request.model)
+                for field in ("width", "height", "steps", "seed"):
+                    data.pop(field, None)
+            return describe_job(jobs.submit(data))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @router.get(
+        "/providers", tags=["Image Generation"], summary="Show configured generation choices",
+        description="Report the local model and whether the OpenRouter key is configured. Does not reveal the key.",
+    )
+    def list_providers():
+        return {"local": {"enabled": LOCAL_MODEL_ENABLED, "model": MODEL_NAME if LOCAL_MODEL_ENABLED else None,
+                          "source": LOCAL_MODEL_SOURCE if LOCAL_MODEL_ENABLED else None,
+                          "loaded": jobs.service.model_manager.loaded},
+                "openrouter": {"configured": jobs.service.hosted_backend.configured}}
+
+    @router.get(
+        "/providers/openrouter/check", tags=["Image Generation"],
+        summary="Validate OpenRouter key and image model",
+        description=("Check the configured key with OpenRouter and verify that the selected model ID "
+                     "appears in its image catalog. This check does not generate or bill for an image."),
+    )
+    def check_openrouter_model(model: str = Query(min_length=3, max_length=200)):
+        try:
+            return jobs.service.hosted_backend.validate_model(model)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
