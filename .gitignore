@@ -1,0 +1,248 @@
+__pycache__/
+*.py[cod]
+.venv/
+data/
+
+
+.env
+.env.*
+!.env.example   
+
+# ============================================================
+# GridBasedIG - Git Ignore
+# ============================================================
+
+# ------------------------------------------------------------
+# Python
+# ------------------------------------------------------------
+
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Python build / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+MANIFEST
+
+# Test / coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyre/
+.ruff_cache/
+
+# ------------------------------------------------------------
+# Virtual Environments
+# ------------------------------------------------------------
+
+.venv/
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# Project virtual environments
+GridBasedIGVenv/
+RAMPlusCondaEnv/
+
+# Conda
+.conda/
+conda-bld/
+
+# ------------------------------------------------------------
+# Environment / Secrets
+# ------------------------------------------------------------
+
+.env
+.env.local
+.env.*.local
+
+# Keep an example configuration
+!.env.example
+
+# ------------------------------------------------------------
+# Hugging Face / Model Caches
+# ------------------------------------------------------------
+
+hf-cache/
+huggingface/
+.cache/
+.cache/huggingface/
+
+# Hugging Face downloaded snapshots
+models--*/
+snapshots/
+
+# ------------------------------------------------------------
+# AI / ML Model Files
+# ------------------------------------------------------------
+
+# Model checkpoints
+*.ckpt
+*.pth
+*.pt
+*.pth.tar
+*.safetensors
+*.bin
+*.onnx
+*.gguf
+*.tflite
+*.h5
+*.keras
+*.joblib
+*.pkl
+*.pickle
+
+# Large model directories
+models/
+checkpoints/
+weights/
+
+# ------------------------------------------------------------
+# GridBasedIG Generated Storage
+# ------------------------------------------------------------
+
+storage/
+
+# Generated parent images
+parent_*.png
+parent_*.jpg
+parent_*.jpeg
+parent_*.webp
+
+# Scene analysis outputs
+/storage/scene_analysis/
+
+# Generated masks
+masks/
+proposals/
+
+# Generated images / outputs
+outputs/
+generated/
+results/
+tmp/
+temp/
+
+# ------------------------------------------------------------
+# Logs
+# ------------------------------------------------------------
+
+*.log
+logs/
+
+# ------------------------------------------------------------
+# Jupyter
+# ------------------------------------------------------------
+
+.ipynb_checkpoints/
+
+# ------------------------------------------------------------
+# IDE / Editors
+# ------------------------------------------------------------
+
+.vscode/
+.idea/
+*.code-workspace
+
+# VS Code local history
+.history/
+
+# ------------------------------------------------------------
+# OS Files
+# ------------------------------------------------------------
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+Desktop.ini
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Linux
+*~
+
+# ------------------------------------------------------------
+# Temporary files
+# ------------------------------------------------------------
+
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+
+# Python temporary files
+*.pyc
+
+# ------------------------------------------------------------
+# Generated test files
+# ------------------------------------------------------------
+
+*_test_output/
+test_output/
+test_results/
+
+# RAM++ temporary files
+ram_result.json
+ram_test.json
+
+# ------------------------------------------------------------
+# Database / local data
+# ------------------------------------------------------------
+
+*.db
+*.sqlite
+*.sqlite3
+
+# ------------------------------------------------------------
+# Node / Frontend (if added later)
+# ------------------------------------------------------------
+
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Build outputs
+frontend/dist/
+frontend/build/
+
+# ------------------------------------------------------------
+# Docker
+# ------------------------------------------------------------
+
+.docker/
+
+# ------------------------------------------------------------
+# Local project configuration
+# ------------------------------------------------------------
+
+.local/
+.local_data/
+
+# Local Git history backup when starting a fresh repository
+.git-history-backup/
+.git-old-*/
+
+# External source checkout and local working notes
+/RAMPlusSource/
+/self_notes.txt
+tempCodeRunnerFile.py

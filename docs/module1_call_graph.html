@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Module 1 | Current call graph</title>
+<style>
+  :root{font:14px system-ui,sans-serif;color:#eaf0ff;background:#0b1120}*{box-sizing:border-box}
+  body{margin:0;display:grid;grid-template-columns:minmax(0,1fr) 330px;height:100vh}
+  main{position:relative;overflow:hidden;background:radial-gradient(circle at 48% 40%,#1c3152,#0b1120 75%)}
+  header{position:absolute;top:14px;left:20px;pointer-events:none;z-index:2}h1{font-size:20px;margin:0 0 5px}header p{margin:0;color:#a9b9d2}
+  svg{width:100%;height:100%;cursor:grab;touch-action:none}svg:active{cursor:grabbing}
+  .edge{fill:none;stroke:#8196b9;stroke-width:2;opacity:.55;marker-end:url(#arrow)}.edge.data{stroke:#50cba9;stroke-dasharray:6 5}
+  .edge.dim,.node.dim{opacity:.1}.edge.active{opacity:1;stroke-width:3}
+  .node{cursor:pointer;transition:opacity .15s}.node rect{fill:#1b2a45;stroke:#7089ad;stroke-width:1.5;rx:11}
+  .node.api rect{stroke:#edba73}.node.queue rect{stroke:#bb9afa}.node.model rect{stroke:#66d0b3}.node.store rect{stroke:#e9a1ad}
+  .node.selected rect{stroke:#fff;stroke-width:3}.node text{fill:#f5f7ff;font-size:13px;font-weight:600;pointer-events:none}
+  .node .sub{fill:#b6c5dd;font-size:11px;font-weight:400}
+  .group{fill:#8195b4;font-size:15px;font-weight:700;letter-spacing:1px}
+  aside{background:#121c2e;border-left:1px solid #3b4b68;overflow:auto;padding:22px}
+  aside h2{font-size:18px;margin:8px 0 10px}aside p,aside li{color:#c6d1e3;line-height:1.55}
+  aside ul{padding-left:20px}code{color:#94e5c9;overflow-wrap:anywhere}.pill{border:1px solid #597191;border-radius:20px;padding:4px 9px;color:#bcd0ed;font-size:11px}
+  .controls{position:absolute;left:18px;bottom:18px;display:flex;gap:7px}button{border:1px solid #6a80a5;background:#203251;color:#fff;border-radius:8px;padding:8px 12px;cursor:pointer}
+  @media(max-width:800px){body{grid-template-columns:1fr;grid-template-rows:65vh 35vh}aside{border-left:0;border-top:1px solid #3b4b68}}
+</style>
+<main>
+  <header><h1>Module 1: current call graph</h1><p>Click a node to inspect calls. Drag to pan; scroll to zoom.</p></header>
+  <svg id="graph" aria-label="Module 1 interactive call graph"><defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 Z" fill="#9ab0d1"/></marker></defs><g id="viewport"><g id="groups"></g><g id="edges"></g><g id="nodes"></g></g></svg>
+  <div class="controls"><button id="plus">+</button><button id="minus">-</button><button id="reset">Fit graph</button></div>
+</main>
+<aside id="details"><span class="pill">ACTIVE CODE PATH</span><h2>Read the graph</h2><p>Solid arrows show calls or initialization. Dashed green arrows show job records or files. Click a node for its source file and exact role.</p><p>Top: application startup. Middle: authenticated generation and the single GPU worker. Bottom: the DB Traversal routes for listing, checking, viewing, and deleting jobs.</p><p>The local API uses one bearer key from <code>storage/.module1_api_key</code>. No hosted provider is connected yet.</p></aside>
+<script>
+const nodes=[
+  {id:'uvicorn',x:55,y:95,w:190,t:'Uvicorn',s:'src.api.main:app',k:'api',f:'README.md',d:'Starts one FastAPI process. A second Uvicorn worker would load a second model and GPU worker.'},
+  {id:'main',x:310,y:95,w:205,t:'main.py',s:'app + lifecycle',k:'api',f:'src/api/main.py',d:'Builds ModelManager, ImageGenerationService and GenerationJobs; includes create_router(). Startup calls load() then start(); shutdown calls stop() then unload().'},
+  {id:'config',x:575,y:15,w:205,t:'config.py',s:'.env + CUDA + defaults',k:'model',f:'src/image_generation/config.py',d:'Reads the project .env before model imports; configures the Hugging Face cache, MODEL_NAME, optional MODEL_REVISION, precision, storage and CUDA validation.'},
+  {id:'load',x:845,y:15,w:215,t:'ModelManager.load()',s:'model_manager.py',k:'model',f:'src/image_generation/model_manager.py',d:'Loads the configured Diffusers model (and revision if specified), enables sequential CPU offload and attention slicing.'},
+  {id:'start',x:575,y:125,w:205,t:'GenerationJobs.start()',s:'generation_jobs.py',k:'queue',f:'src/api/generation_jobs.py',d:'Requeues interrupted running jobs, loads queued IDs from SQLite and starts one background _run() thread.'},
+  {id:'key',x:55,y:280,w:190,t:'Bearer key check',s:'routes.py: require_key()',k:'api',f:'src/api/routes.py',d:'create_router() reads or creates storage/.module1_api_key. All /api/v1/images endpoints require a matching Authorization: Bearer value. This is a shared local key, not user accounts.'},
+  {id:'post',x:310,y:280,w:205,t:'POST /generate',s:'ImageGenerationRequest',k:'api',f:'src/api/routes.py',d:'Validates prompt, 256-512 dimensions in multiples of 16, 1-8 steps and seed. Calls jobs.submit(); returns 202, job ID and status URL immediately.'},
+  {id:'submit',x:575,y:280,w:205,t:'GenerationJobs.submit()',s:'create + enqueue ID',k:'queue',f:'src/api/generation_jobs.py',d:'Creates one job ID, inserts its request as queued in SQLite and enqueues that ID in memory. get() reads the first status response.'},
+  {id:'worker',x:845,y:280,w:215,t:'GenerationJobs._run()',s:'one background worker',k:'queue',f:'src/api/generation_jobs.py',d:'Takes a queued ID, marks it running, calls service.generate(job_id=...), and records succeeded or failed with _update().'},
+  {id:'service',x:1115,y:280,w:230,t:'Service.generate()',s:'service.py',k:'model',f:'src/image_generation/service.py',d:'Validates inputs, uses the API job ID, invokes ModelManager.generate(), verifies a temporary PNG, writes metadata, publishes both files and returns paths and timing.'},
+  {id:'infer',x:1395,y:175,w:225,t:'ModelManager.generate()',s:'seeded FLUX inference',k:'model',f:'src/image_generation/model_manager.py',d:'Uses a seeded torch.Generator and the loaded Diffusers pipeline; returns the first PIL image. No provider API key is used.'},
+  {id:'files',x:1395,y:375,w:225,t:'PNG + metadata',s:'storage/parent_*.png/json',k:'store',f:'storage/',d:'The service stores a verified PNG and JSON. Metadata records job ID, configured model, optional revision, precision, prompt, settings and elapsed time.'},
+  {id:'db',x:845,y:495,w:215,t:'SQLite jobs table',s:'generation_jobs.sqlite3',k:'store',f:'storage/generation_jobs.sqlite3',d:'Stores ID, status, progress, request JSON, result JSON or error, and timestamps. SQLite is an embedded file, not a separate server.'},
+  {id:'list',x:55,y:665,w:190,t:'GET /jobs',s:'list_jobs()',k:'api',f:'src/api/routes.py + src/api/generation_jobs.py',d:'DB Traversal lists IDs with limit/offset, status and image availability. image_for_job() verifies the PNG and matching metadata before advertising an image URL.'},
+  {id:'detail',x:310,y:665,w:205,t:'GET /jobs/{id}',s:'get() + describe_job()',k:'api',f:'src/api/routes.py + src/api/generation_jobs.py',d:'Reads one job by ID, then adds a status message, completion time and verified image availability. A succeeded database row may still lack a usable image.'},
+  {id:'image',x:575,y:665,w:205,t:'GET /jobs/{id}/image',s:'image_for_job()',k:'api',f:'src/api/routes.py + src/api/generation_jobs.py',d:'Returns FileResponse only if PNG and JSON exist in storage and metadata job_id and image_file match this job. Otherwise returns 404.'},
+  {id:'delete',x:1115,y:665,w:230,t:'DELETE /jobs/{id}',s:'GenerationJobs.delete()',k:'api',f:'src/api/routes.py + src/api/generation_jobs.py',d:'Under a lock, rejects running jobs (409), verifies output paths, removes the PNG and JSON and deletes the SQLite row. Missing jobs return 404.'}
+];
+const edges=[
+ ['uvicorn','main','imports'],['main','config','imports'],['main','load','startup'],['main','start','startup'],['main','key','registers routes'],
+ ['key','post','authorizes'],['key','list','authorizes'],['key','detail','authorizes'],['key','image','authorizes'],['key','delete','authorizes'],
+ ['post','submit','calls'],['submit','db','insert','data'],['submit','worker','queues ID','data'],['start','worker','starts'],
+ ['worker','db','read/update','data'],['worker','service','calls'],['service','infer','calls'],['infer','service','PIL image','data'],
+ ['service','files','saves','data'],['service','worker','result','data'],['worker','db','status','data'],
+ ['list','db','list + count','data'],['detail','db','get','data'],['image','db','get','data'],['image','files','verify + return','data'],
+ ['delete','db','delete row','data'],['delete','files','unlink verified pair','data']
+];
+const byId=Object.fromEntries(nodes.map(n=>[n.id,n]));
+const svg=document.getElementById('graph'),vp=document.getElementById('viewport');
+function element(name,attrs,parent){const v=document.createElementNS('http://www.w3.org/2000/svg',name);for(const [k,val] of Object.entries(attrs))v.setAttribute(k,val);parent.append(v);return v}
+const groups=document.getElementById('groups');[['STARTUP',55,67],['GENERATION',55,252],['DB TRAVERSAL',55,637]].forEach(([label,x,y])=>{element('text',{class:'group',x,y},groups).textContent=label});
+const edgeLayer=document.getElementById('edges'),nodeLayer=document.getElementById('nodes');
+edges.forEach((e,i)=>{const a=byId[e[0]],b=byId[e[1]],right=b.x>a.x+40;
+  const x1=right?a.x+a.w:a.x+a.w/2,y1=a.y+32,x2=right?b.x:b.x+b.w/2,y2=b.y+32;
+  const path=element('path',{d:`M${x1},${y1} C${x1+(x2-x1)*.45},${y1} ${x1+(x2-x1)*.55},${y2} ${x2-7},${y2}`,class:'edge '+(e[3]||''),'data-i':i},edgeLayer);
+  path.addEventListener('click',()=>select(e[0]));
+});
+nodes.forEach(n=>{const g=element('g',{class:'node '+n.k,transform:`translate(${n.x} ${n.y})`,'data-id':n.id},nodeLayer);
+  element('rect',{width:n.w,height:64},g);element('text',{x:13,y:26},g).textContent=n.t;element('text',{x:13,y:47,class:'sub'},g).textContent=n.s;
+  g.addEventListener('click',()=>select(n.id));
+});
+function select(id){const n=byId[id],related=new Set([id]);edges.filter(e=>e[0]===id||e[1]===id).forEach(e=>{related.add(e[0]);related.add(e[1])});
+ document.querySelectorAll('.node').forEach(v=>{v.classList.toggle('selected',v.dataset.id===id);v.classList.toggle('dim',!related.has(v.dataset.id))});
+ document.querySelectorAll('.edge').forEach(v=>{const e=edges[Number(v.dataset.i)],on=e[0]===id||e[1]===id;v.classList.toggle('active',on);v.classList.toggle('dim',!on)});
+ document.getElementById('details').innerHTML=`<span class="pill">${n.k.toUpperCase()}</span><h2>${n.t}</h2><p><code>${n.f}</code></p><p>${n.d}</p><h3>Connections</h3><ul>${edges.filter(e=>e[0]===id||e[1]===id).map(e=>`<li>${e[0]===id?'To '+byId[e[1]].t:'From '+byId[e[0]].t}: ${e[2]}</li>`).join('')}</ul>`;
+}
+let scale=1,tx=0,ty=0,drag=null;function update(){vp.setAttribute('transform',`translate(${tx} ${ty}) scale(${scale})`)}
+function fit(){const box=svg.getBoundingClientRect();scale=Math.min((box.width-90)/1680,(box.height-120)/820,1.15);tx=(box.width-1680*scale)/2;ty=(box.height-820*scale)/2+25;update()}
+function zoom(f,cx=svg.clientWidth/2,cy=svg.clientHeight/2){const next=Math.max(.3,Math.min(2.8,scale*f));tx=cx-(cx-tx)*next/scale;ty=cy-(cy-ty)*next/scale;scale=next;update()}
+svg.addEventListener('wheel',e=>{e.preventDefault();const r=svg.getBoundingClientRect();zoom(e.deltaY<0?1.12:.89,e.clientX-r.left,e.clientY-r.top)},{passive:false});
+svg.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,tx,ty};svg.setPointerCapture(e.pointerId)});
+svg.addEventListener('pointermove',e=>{if(!drag)return;tx=drag.tx+e.clientX-drag.x;ty=drag.ty+e.clientY-drag.y;update()});svg.addEventListener('pointerup',()=>drag=null);
+document.getElementById('plus').onclick=()=>zoom(1.2);document.getElementById('minus').onclick=()=>zoom(1/1.2);
+document.getElementById('reset').onclick=()=>{document.querySelectorAll('.dim,.selected,.active').forEach(v=>v.classList.remove('dim','selected','active'));fit()};
+window.addEventListener('resize',fit);fit();
+</script>
+</html>
